@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>ServerlessPulse | Workload-Aware Predictive Auto-Scaler</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; padding: 20px; color: #111; }
+    h1 { margin-bottom: 4px; }
+    .sub { color: #555; margin-bottom: 20px; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
+    .card { background: #fff; padding: 16px; border-radius: 8px; border: 1px solid #ddd; }
+    .card h3 { margin: 0 0 8px 0; font-size: 13px; color: #555; text-transform: uppercase; }
+    .card .val { font-size: 26px; font-weight: bold; }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 15px; margin-bottom: 20px; }
+    .panel { background: #fff; padding: 16px; border-radius: 8px; border: 1px solid #ddd; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px; border-bottom: 1px solid #eee; text-align: left; }
+    th { background: #eef1f5; }
+    .badge { padding: 3px 7px; border-radius: 4px; font-weight: bold; font-size: 11px; background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <h1>ServerlessPulse Control Plane</h1>
+  <div class="sub">Workload-Aware Predictive Auto-Scaling &amp; Cost-Utility Optimization</div>
+  <div class="cards">
+    <div class="card"><h3>Total Invocations</h3><div class="val" id="inv">0</div></div>
+    <div class="card"><h3>Cold-Start Rate (CSR)</h3><div class="val" id="csr">0%</div></div>
+    <div class="card"><h3>SLA Violation Rate</h3><div class="val" id="svr">0%</div></div>
+    <div class="card"><h3>Cumulative Cost</h3><div class="val" id="cost">$0.0000</div></div>
+  </div>
+  <div class="grid">
+    <div class="panel">
+      <h3>Live vs. Predicted Workload (product-search)</h3>
+      <canvas id="chart" height="110"></canvas>
+    </div>
+    <div class="panel">
+      <h3>Recent Pre-Warm Events</h3>
+      <table>
+        <thead><tr><th>Step</th><th>Function</th><th>Pred</th><th>Pool</th></tr></thead>
+        <tbody id="logs"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>Registered Serverless Functions &amp; Pool State</h3>
+    <table>
+      <thead><tr><th>Function</th><th>Archetype</th><th>Invocations</th><th>Cold Starts</th><th>P95 Latency</th><th>Warm Pool</th><th>Keep-Alive</th><th>Est. Cost</th></tr></thead>
+      <tbody id="fns"></tbody>
+    </table>
+  </div>
+<script>
+const ctx = document.getElementById('chart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: { labels: [], datasets: [
+    { label: 'Actual RPM', data: [], borderColor: '#111', tension: 0.25 },
+    { label: 'Hybrid Forecast RPM', data: [], borderColor: '#666', borderDash: [5,5], tension: 0.25 }
+  ]},
+  options: { animation: false, scales: { y: { beginAtZero: true } } }
+});
+
+async function refresh() {
+  const res = await fetch('/api/analytics/overview');
+  const d = await res.json();
+  document.getElementById('inv').innerText = d.total_invocations;
+  document.getElementById('csr').innerText = d.cold_start_rate + '%';
+  document.getElementById('svr').innerText = d.sla_violation_rate + '%';
+  document.getElementById('cost').innerText = '$' + d.total_cost_usd.toFixed(5);
+
+  chart.data.labels = d.series.actual.map((_, i) => i + 1);
+  chart.data.datasets[0].data = d.series.actual;
+  chart.data.datasets[1].data = d.series.predicted;
+  chart.update();
+
+  document.getElementById('fns').innerHTML = Object.entries(d.functions).map(([k, v]) => `
+    <tr>
+      <td><b>${k}</b></td>
+      <td><span class="badge">${v.class}</span></td>
+      <td>${v.invocations}</td>
+      <td>${v.cold_starts}</td>
+      <td>${v.p95_ms} ms</td>
+      <td><b>${v.warm_pool}</b></td>
+      <td>${v.tau_sec} s</td>
+      <td>$${v.cost_usd.toFixed(5)}</td>
+    </tr>`).join('');
+
+  document.getElementById('logs').innerHTML = d.logs.map(l => `
+    <tr><td>#${l.step_idx}</td><td>${l.function_id}</td><td>${l.predicted_load}</td><td>${l.new_warm}</td></tr>
+  `).join('');
+}
+setInterval(refresh, 1200);
+refresh();
+</script>
+</body>
+</html>
